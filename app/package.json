@@ -1,0 +1,10 @@
+{
+  "name": "cyber-merit",
+  "version": "1.0.0",
+  "description": "赛博功德·电子木鱼",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "private": true
+}

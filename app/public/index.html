@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+<meta name="theme-color" content="#0c0a16" />
+<title>赛博功德 · 电子木鱼</title>
+<style>
+  :root {
+    --bg0: #0c0a16;
+    --bg1: #181232;
+    --gold: #ffcf6b;
+    --gold-hot: #ffe9b0;
+    --ink: #ece7ff;
+    --muted: #9a93c0;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow-x: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(90% 55% at 50% -8%, #3a2f6a 0%, transparent 58%),
+      radial-gradient(120% 70% at 50% 112%, #261a4c 0%, transparent 55%),
+      linear-gradient(160deg, var(--bg0), var(--bg1));
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: max(env(safe-area-inset-top), 16px) 16px max(env(safe-area-inset-bottom), 16px);
+    user-select: none; -webkit-user-select: none;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* 月晕 */
+  body::before {
+    content: ""; position: fixed; z-index: 0;
+    top: -16vmin; left: 50%; transform: translateX(-50%);
+    width: 46vmin; height: 46vmin; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,236,190,0.18), rgba(255,236,190,0.05) 40%, transparent 70%);
+    pointer-events: none;
+  }
+  /* 背景粒子 canvas */
+  #bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  /* 敲击时整屏金光脉冲 */
+  #pulse {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0;
+    background: radial-gradient(60% 45% at 50% 52%, rgba(255,207,107,0.22), transparent 70%);
+  }
+  #pulse.flash { animation: pulse 0.45s ease-out; }
+  @keyframes pulse { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
+
+  header, .counter, .stage-wrap, .hint, footer { position: relative; z-index: 2; }
+
+  header { text-align: center; width: 100%; max-width: 480px; }
+  .title {
+    font-size: clamp(20px, 6vw, 28px); font-weight: 800; letter-spacing: 0.12em;
+    background: linear-gradient(180deg, #fff 0%, var(--gold) 95%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    margin: 2px 0; text-shadow: 0 0 24px rgba(255,207,107,0.15);
+  }
+  .subtitle { font-size: clamp(11px, 3.2vw, 13px); color: var(--muted); letter-spacing: 0.18em; }
+
+  .counter { text-align: center; }
+  .counter .label { font-size: clamp(11px, 3.2vw, 13px); color: var(--muted); letter-spacing: 0.2em; }
+  .counter .num {
+    font-variant-numeric: tabular-nums; font-weight: 800;
+    font-size: clamp(38px, 14vw, 72px); line-height: 1.08; color: var(--gold);
+    text-shadow: 0 0 18px rgba(255,207,107,0.35);
+    transition: transform 0.09s ease, color 0.2s ease;
+  }
+  .counter .num.bump { transform: scale(1.07); }
+  .counter .num.milestone { color: var(--gold-hot); text-shadow: 0 0 30px rgba(255,233,176,0.8); }
+
+  /* 连击 */
+  .combo {
+    height: 22px; margin-top: 2px; font-weight: 800; letter-spacing: 0.06em;
+    font-size: clamp(13px, 4vw, 16px); color: #ff9a5a; opacity: 0;
+    transition: opacity 0.2s ease, transform 0.12s ease; transform: scale(0.9);
+    text-shadow: 0 0 14px rgba(255,120,60,0.6);
+  }
+  .combo.show { opacity: 1; }
+  .combo.kick { transform: scale(1.18); }
+
+  /* —— 木鱼 + 木槌 舞台 —— */
+  .stage-wrap { display: grid; place-items: center; }
+  .stage {
+    position: relative; width: min(86vw, 372px); height: min(86vw, 372px);
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .halo {
+    position: absolute; inset: 6%; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,207,107,0.16), transparent 62%);
+    animation: breathe 3.6s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%,100% { transform: scale(0.92); opacity: 0.55; } 50% { transform: scale(1.06); opacity: 1; } }
+
+  .fish {
+    width: 94%; height: 94%;
+    filter: drop-shadow(0 16px 24px rgba(0,0,0,0.5));
+    transition: transform 0.14s cubic-bezier(.34,1.56,.64,1);
+  }
+  .stage.hit .fish { transform: translateY(7px) scale(0.955); transition: transform 0.05s ease; }
+
+  /* 木槌:停在右上,挥下敲击 */
+  .mallet {
+    position: absolute; top: 2%; right: 4%;
+    width: 52%; height: 52%;
+    transform-origin: 88% 12%;
+    transform: rotate(-46deg);
+    filter: drop-shadow(0 6px 10px rgba(0,0,0,0.45));
+    pointer-events: none;
+  }
+  .mallet.strike { animation: strike 0.34s cubic-bezier(.4,1.4,.6,1); }
+  @keyframes strike {
+    0% { transform: rotate(-46deg); }
+    38% { transform: rotate(6deg); }
+    55% { transform: rotate(-2deg); }
+    100% { transform: rotate(-46deg); }
+  }
+
+  /* 敲击涟漪 */
+  .ripple {
+    position: absolute; left: 50%; top: 46%; width: 40%; height: 26%;
+    transform: translate(-50%, -50%) scale(0.3); border-radius: 50%;
+    border: 2px solid rgba(255,223,150,0.8); opacity: 0; pointer-events: none;
+  }
+  .ripple.go { animation: ripple 0.5s ease-out forwards; }
+  @keyframes ripple {
+    0% { opacity: 0.9; transform: translate(-50%,-50%) scale(0.3); }
+    100% { opacity: 0; transform: translate(-50%,-50%) scale(1.5); }
+  }
+
+  /* 飘字(禅语) */
+  .float {
+    position: absolute; left: 50%; top: 28%; transform: translateX(-50%);
+    color: var(--gold); font-weight: 800; font-size: clamp(17px, 5vw, 24px);
+    text-shadow: 0 0 12px rgba(255,207,107,0.6); pointer-events: none; white-space: nowrap;
+    animation: rise 1s ease-out forwards;
+  }
+  @keyframes rise {
+    0% { opacity: 0; transform: translate(calc(-50% + var(--dx,0px)), 0) scale(0.7) rotate(var(--rot,0deg)); }
+    18% { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--dx,0px)), -100px) scale(1.15) rotate(var(--rot,0deg)); }
+  }
+
+  .hint { font-size: clamp(12px, 3.4vw, 14px); color: var(--muted); letter-spacing: 0.1em; }
+
+  footer { width: 100%; max-width: 480px; text-align: center; }
+  .foot-line { font-size: clamp(10px, 3vw, 12px); color: var(--muted); letter-spacing: 0.14em; }
+  .mute {
+    margin-top: 9px; display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.04);
+    color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 13px; cursor: pointer;
+  }
+  .mute:active { transform: scale(0.96); }
+
+  /* 里程碑横幅 */
+  #banner {
+    position: fixed; left: 50%; top: 42%; transform: translate(-50%,-50%) scale(0.6);
+    z-index: 5; pointer-events: none; text-align: center; opacity: 0;
+    font-weight: 900; font-size: clamp(26px, 9vw, 52px);
+    background: linear-gradient(180deg, #fff, var(--gold));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 0 40px rgba(255,207,107,0.5); white-space: nowrap;
+  }
+  #banner.show { animation: banner 1.6s ease-out; }
+  @keyframes banner {
+    0% { opacity: 0; transform: translate(-50%,-50%) scale(0.6); }
+    20% { opacity: 1; transform: translate(-50%,-50%) scale(1.05); }
+    70% { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%,-58%) scale(1); }
+  }
+</style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+  <div id="pulse"></div>
+  <div id="banner"></div>
+
+  <header>
+    <div class="title">赛博功德</div>
+    <div class="subtitle">电 子 木 鱼 · 在 线 共 修</div>
+  </header>
+
+  <div class="counter">
+    <div class="label">全 站 累 计 功 德</div>
+    <div class="num" id="num">0</div>
+    <div class="combo" id="combo"></div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="stage" id="stage" role="button" aria-label="敲木鱼">
+      <div class="halo"></div>
+      <svg class="fish" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <radialGradient id="body" cx="40%" cy="32%" r="80%">
+            <stop offset="0%" stop-color="#bd8244"/>
+            <stop offset="45%" stop-color="#7d5022"/>
+            <stop offset="100%" stop-color="#2c1a0a"/>
+          </radialGradient>
+          <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e6bf80"/>
+            <stop offset="50%" stop-color="#9a6a32"/>
+            <stop offset="100%" stop-color="#553616"/>
+          </linearGradient>
+          <radialGradient id="mouth" cx="50%" cy="30%" r="75%">
+            <stop offset="0%" stop-color="#3a2410"/>
+            <stop offset="100%" stop-color="#0c0703"/>
+          </radialGradient>
+          <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="rgba(255,242,214,0.55)"/>
+            <stop offset="100%" stop-color="rgba(255,242,214,0)"/>
+          </linearGradient>
+        </defs>
+
+        <!-- 落地阴影 -->
+        <ellipse cx="100" cy="180" rx="72" ry="11" fill="rgba(0,0,0,0.33)"/>
+
+        <!-- 亮木外圈 + 主体 -->
+        <ellipse cx="100" cy="102" rx="91" ry="80" fill="url(#rim)"/>
+        <ellipse cx="100" cy="98" rx="83" ry="72" fill="url(#body)"/>
+
+        <!-- 表面木纹(同心弧) -->
+        <g stroke="#3a2410" stroke-opacity="0.32" fill="none" stroke-linecap="round">
+          <path d="M40 92 Q100 64 160 92" stroke-width="2.3"/>
+          <path d="M46 112 Q100 90 154 112" stroke-width="2"/>
+          <path d="M56 132 Q100 116 144 132" stroke-width="1.7"/>
+        </g>
+
+        <!-- 右侧鱼头浮雕 + 鱼眼 -->
+        <g fill="none" stroke="#2c1a0a" stroke-opacity="0.55" stroke-linecap="round">
+          <path d="M134 54 Q166 66 162 106" stroke-width="4.5"/>
+          <path d="M146 62 Q168 78 164 102" stroke-width="2.8"/>
+        </g>
+        <circle cx="150" cy="84" r="7" fill="#221408"/>
+        <circle cx="147.5" cy="81.5" r="2.2" fill="#6a4520"/>
+
+        <!-- 中央开口凹槽(带深度) -->
+        <path d="M50 116 Q100 156 150 116 Q126 138 100 138 Q74 138 50 116 Z" fill="url(#mouth)"/>
+        <ellipse cx="100" cy="119" rx="42" ry="14" fill="url(#mouth)"/>
+        <path d="M58 114 Q100 130 142 114" stroke="rgba(255,222,172,0.3)" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+        <!-- 顶部高光 -->
+        <ellipse cx="76" cy="60" rx="36" ry="21" fill="url(#hl)"/>
+        <ellipse cx="62" cy="54" rx="12" ry="7" fill="rgba(255,250,230,0.6)"/>
+      </svg>
+
+      <svg class="mallet" id="mallet" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="stick" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#caa168"/>
+            <stop offset="100%" stop-color="#7a5326"/>
+          </linearGradient>
+          <radialGradient id="head" cx="38%" cy="34%" r="70%">
+            <stop offset="0%" stop-color="#b9824a"/>
+            <stop offset="100%" stop-color="#5e3a18"/>
+          </radialGradient>
+        </defs>
+        <!-- 柄:从右上(握把)斜向左下(槌头) -->
+        <rect x="34" y="22" width="13" height="74" rx="6.5" transform="rotate(34 40 60)" fill="url(#stick)"/>
+        <!-- 槌头 -->
+        <circle cx="34" cy="86" r="22" fill="url(#head)"/>
+        <ellipse cx="27" cy="79" rx="7" ry="5" fill="rgba(255,240,210,0.35)"/>
+      </svg>
+
+      <div class="ripple" id="ripple"></div>
+    </div>
+  </div>
+
+  <div class="hint">轻 触 木 鱼 · 棒 起 功 德 生</div>
+
+  <footer>
+    <div class="foot-line">全 网 共 修 · 功 德 实 时 共 享</div>
+    <button class="mute" id="mute">🔔 音效:开</button>
+  </footer>
+
+<script>
+(function () {
+  const numEl = document.getElementById('num');
+  const stage = document.getElementById('stage');
+  const mallet = document.getElementById('mallet');
+  const ripple = document.getElementById('ripple');
+  const comboEl = document.getElementById('combo');
+  const muteBtn = document.getElementById('mute');
+  const pulse = document.getElementById('pulse');
+  const banner = document.getElementById('banner');
+
+  let serverTotal = 0, pending = 0, flushing = false, soundOn = true;
+  const display = () => serverTotal + pending;
+  function render() { numEl.textContent = display().toLocaleString('zh-CN'); }
+
+  // —— 背景粒子 canvas:上升光尘 + 静态星点 + 敲击火花 ——
+  const cv = document.getElementById('bg');
+  const ctx = cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  const stars = Array.from({ length: 34 }, () => ({
+    x: Math.random(), y: Math.random() * 0.7, r: rnd(0.5, 1.6), tw: rnd(0, Math.PI * 2), sp: rnd(1, 2.4),
+  }));
+  const dust = Array.from({ length: 30 }, () => ({
+    x: rnd(0, 1), y: rnd(0, 1), r: rnd(0.8, 2.4), v: rnd(0.06, 0.22), drift: rnd(-0.04, 0.04), a: rnd(0.2, 0.6), ph: rnd(0, 6.28),
+  }));
+  let sparks = [];
+  function burst(cx, cy) {
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      const ang = (Math.PI * 2 * i) / n + rnd(-0.3, 0.3);
+      const sp = rnd(1.4, 4.2);
+      sparks.push({ x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 1.2, life: 1, r: rnd(1.4, 3) });
+    }
+    if (sparks.length > 220) sparks = sparks.slice(-220);
+  }
+
+  let t = 0;
+  function frame() {
+    t += 0.016;
+    ctx.clearRect(0, 0, W, H);
+    // 星
+    for (const s of stars) {
+      const a = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * s.sp + s.tw));
+      ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, 6.28);
+      ctx.fillStyle = 'rgba(255,245,220,' + a.toFixed(3) + ')'; ctx.fill();
+    }
+    // 光尘上升
+    for (const d of dust) {
+      d.y -= d.v / H; d.x += d.drift / W;
+      if (d.y < -0.02) { d.y = 1.02; d.x = rnd(0, 1); }
+      const a = d.a * (0.6 + 0.4 * Math.sin(t * 1.5 + d.ph));
+      ctx.beginPath(); ctx.arc(d.x * W, d.y * H, d.r, 0, 6.28);
+      ctx.fillStyle = 'rgba(255,210,120,' + a.toFixed(3) + ')';
+      ctx.shadowBlur = 8; ctx.shadowColor = 'rgba(255,200,110,0.6)'; ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    // 火花
+    for (const p of sparks) {
+      p.vy += 0.12; p.x += p.vx; p.y += p.vy; p.life -= 0.022;
+      if (p.life <= 0) continue;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * p.life, 0, 6.28);
+      ctx.fillStyle = 'rgba(255,' + (190 + Math.floor(50 * p.life)) + ',120,' + p.life.toFixed(3) + ')';
+      ctx.shadowBlur = 10; ctx.shadowColor = 'rgba(255,200,110,0.8)'; ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    sparks = sparks.filter(p => p.life > 0);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // —— 音效:木鱼"笃",连击音调递增 ——
+  let actx = null;
+  function ensureAudio() {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+    if (actx && actx.state === 'suspended') actx.resume();
+  }
+  // 木鱼声:物理建模合成(modal synthesis)——木质空腔多模态共鸣 + 撞击瞬态 + 低通
+  let noiseBuf = null;
+  function getNoise() {
+    if (noiseBuf) return noiseBuf;
+    const len = Math.floor(actx.sampleRate * 0.035);
+    noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    return noiseBuf;
+  }
+  function knock(pitch) {
+    if (!soundOn || !actx) return;
+    const t0 = actx.currentTime;
+    // 总线:低通 + 总增益,让木音温暖干脆不刺耳
+    const lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 3800; lp.Q.value = 0.5;
+    const out = actx.createGain(); out.gain.value = 0.9;
+    lp.connect(out).connect(actx.destination);
+
+    // 1) 槌头撞击瞬态:极短噪声经带通(木头的"咔")
+    const ns = actx.createBufferSource(); ns.buffer = getNoise();
+    const bp = actx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2300 * pitch; bp.Q.value = 0.9;
+    const ng = actx.createGain(); ng.gain.value = 0.4;
+    ns.connect(bp).connect(ng).connect(lp); ns.start(t0); ns.stop(t0 + 0.04);
+
+    // 2) 木腔共鸣:几个非谐模态(木块的固有振动比),各自指数衰减
+    const base = 560 * pitch;
+    const modes = [[1, 0.20, 0.55], [2.76, 0.13, 0.30], [5.40, 0.08, 0.16], [8.93, 0.05, 0.08]];
+    for (let i = 0; i < modes.length; i++) {
+      const mult = modes[i][0], dec = modes[i][1], amp = modes[i][2];
+      const o = actx.createOscillator(); o.type = 'sine'; o.frequency.value = base * mult;
+      const g = actx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(amp, t0 + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dec);
+      o.connect(g).connect(lp); o.start(t0); o.stop(t0 + dec + 0.02);
+    }
+  }
+
+  // —— 飘字:随机禅语 ——
+  const PHRASES = ['功德 +1', '善哉', '福生无量', '随喜', '心安', '平安喜乐', '万事胜意', '顺遂', '功德无量', '阿弥陀佛'];
+  function floatText(combo) {
+    const f = document.createElement('div');
+    f.className = 'float';
+    f.textContent = combo >= 3 ? PHRASES[Math.floor(Math.random() * PHRASES.length)] : '功德 +1';
+    f.style.setProperty('--dx', rnd(-26, 26).toFixed(0) + 'px');
+    f.style.setProperty('--rot', rnd(-10, 10).toFixed(0) + 'deg');
+    stage.appendChild(f);
+    setTimeout(() => f.remove(), 1000);
+  }
+
+  // —— 里程碑 ——
+  function checkMilestone(prev, now) {
+    const p = Math.floor(prev / 100), n = Math.floor(now / 100);
+    if (n <= p) return;
+    const val = n * 100;
+    const grand = val % 1000 === 0;
+    banner.textContent = grand ? ('🎉 功德 ' + val.toLocaleString('zh-CN') + ' 圆满！') : ('✨ 功德 ' + val.toLocaleString('zh-CN'));
+    banner.classList.remove('show'); void banner.offsetWidth; banner.classList.add('show');
+    numEl.classList.add('milestone'); setTimeout(() => numEl.classList.remove('milestone'), 900);
+    // 多来几束火花
+    const rect = stage.getBoundingClientRect();
+    for (let i = 0; i < 4; i++) burst(rect.left + rect.width / 2 + rnd(-60, 60), rect.top + rect.height / 2 + rnd(-40, 40));
+    if (navigator.vibrate) navigator.vibrate(grand ? [30, 40, 60] : [20, 30]);
+  }
+
+  // —— 网络 ——
+  async function flush() {
+    if (flushing || pending === 0) return;
+    flushing = true; const sending = pending;
+    try {
+      const r = await fetch('/api/merit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ add: sending }) });
+      const data = await r.json(); serverTotal = data.total; pending -= sending; render();
+    } catch (_) {} finally { flushing = false; }
+  }
+  setInterval(flush, 900);
+  async function pollTotal() {
+    if (pending !== 0 || flushing) return;
+    try { const r = await fetch('/api/merit', { cache: 'no-store' }); const data = await r.json(); if (data.total > serverTotal) { serverTotal = data.total; render(); } } catch (_) {}
+  }
+  setInterval(pollTotal, 4000);
+
+  // —— 敲击 ——
+  let comboCount = 0, comboTimer = null, hitTimer = null;
+  function hit() {
+    ensureAudio();
+    const prev = display();
+    pending += 1;
+    const now = display();
+    render();
+
+    // 连击
+    comboCount++;
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { comboCount = 0; comboEl.classList.remove('show'); }, 1100);
+    if (comboCount >= 3) {
+      comboEl.textContent = '连击 ×' + comboCount + ' 🔥';
+      comboEl.classList.add('show');
+      comboEl.classList.remove('kick'); void comboEl.offsetWidth; comboEl.classList.add('kick');
+    }
+    const pitch = 1 + Math.min(comboCount, 12) * 0.045;
+
+    // 视觉
+    numEl.classList.add('bump'); setTimeout(() => numEl.classList.remove('bump'), 90);
+    stage.classList.add('hit'); clearTimeout(hitTimer); hitTimer = setTimeout(() => stage.classList.remove('hit'), 120);
+    mallet.classList.remove('strike'); mallet.getBoundingClientRect(); mallet.classList.add('strike');
+    ripple.classList.remove('go'); void ripple.offsetWidth; ripple.classList.add('go');
+    knock(pitch);
+    floatText(comboCount);
+    const rect = stage.getBoundingClientRect();
+    burst(rect.left + rect.width / 2, rect.top + rect.height * 0.46);
+    pulse.classList.remove('flash'); void pulse.offsetWidth; pulse.classList.add('flash');
+    if (navigator.vibrate) navigator.vibrate(15);
+
+    checkMilestone(prev, now);
+  }
+  stage.addEventListener('pointerdown', (e) => { e.preventDefault(); hit(); });
+
+  muteBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    muteBtn.textContent = soundOn ? '🔔 音效:开' : '🔕 音效:关';
+    if (soundOn) ensureAudio();
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (pending > 0 && navigator.sendBeacon) { navigator.sendBeacon('/api/merit', JSON.stringify({ add: pending })); pending = 0; }
+  });
+
+  (async function init() {
+    try { const r = await fetch('/api/merit', { cache: 'no-store' }); const data = await r.json(); serverTotal = data.total; } catch (_) {}
+    render();
+  })();
+})();
+</script>
+</body>
+</html>
